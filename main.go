@@ -25,6 +25,8 @@ const (
 	menuScreen = iota
 	setupScreen
 	playScreen
+	melodyLibraryScreen
+	melodyPlayScreen
 )
 
 var (
@@ -39,6 +41,7 @@ var (
 
 type model struct {
 	screen   int
+	height   int
 	choice   int
 	cursor   int
 	settings settings
@@ -46,6 +49,7 @@ type model struct {
 	total    int
 	feedback string
 	err      string
+	melody   melodyRound
 }
 
 func (m model) Init() tea.Cmd {
@@ -53,12 +57,35 @@ func (m model) Init() tea.Cmd {
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		m.height = size.Height
+		return m, nil
+	}
+	if ended, ok := msg.(playbackEnded); ok {
+		return m.finishPlayback(ended)
+	}
+	if click, ok := msg.(tea.MouseClickMsg); ok && m.screen == melodyPlayScreen && click.Button == tea.MouseLeft {
+		lines := strings.Split(m.View().Content, "\n")
+		if click.Y >= 0 && click.Y < len(lines) {
+			before, _, found := strings.Cut(lines[click.Y], giveUpButton)
+			x := lipgloss.Width(before)
+			if found && click.X >= x && click.X < x+len(giveUpButton) {
+				return m.updateMelody("g")
+			}
+		}
+		return m, nil
+	}
 	key, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return m, nil
 	}
 	k := key.String()
+	// Prefer the number key when the terminal also sends its shifted symbol.
+	if key.Mod.Contains(tea.ModShift) && ((key.Code >= '0' && key.Code <= '9') || (key.BaseCode >= '0' && key.BaseCode <= '9')) {
+		k = key.Keystroke()
+	}
 	if k == "ctrl+c" || k == "q" {
+		m.melody.stop()
 		return m, tea.Quit
 	}
 	switch m.screen {
@@ -66,6 +93,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateMenu(k), nil
 	case setupScreen:
 		return m.updateSetup(k), nil
+	case melodyLibraryScreen:
+		return m.updateMelodyLibrary(k)
+	case melodyPlayScreen:
+		return m.updateMelody(k)
 	default:
 		return m.updatePlay(k), nil
 	}
@@ -76,8 +107,12 @@ func (m model) updateMenu(k string) model {
 	case "up", "k":
 		m.choice = max(m.choice-1, 0)
 	case "down", "j":
-		m.choice = min(m.choice+1, len(games)-1)
+		m.choice = min(m.choice+1, len(games))
 	case "enter":
+		if m.choice == len(games) {
+			m.screen, m.cursor = melodyLibraryScreen, 0
+			return m
+		}
 		if games[m.choice].fretboard {
 			m.screen, m.cursor = setupScreen, 0
 			return m
@@ -170,18 +205,42 @@ func (m model) updatePlay(k string) model {
 }
 
 func (m model) View() tea.View {
-	title := "Guitar Theory · " + games[m.choice].name
+	title := "Guitar Theory"
 	var body string
 	switch m.screen {
 	case menuScreen:
-		title, body = "Guitar Theory", m.menuView()
+		body = m.menuView()
 	case setupScreen:
+		title += " · " + games[m.choice].name
 		body = m.setupView()
+	case melodyLibraryScreen:
+		title += " · " + melodyModeName
+		body = m.melodyLibraryView()
+	case melodyPlayScreen:
+		title += " · " + melodyModeName
+		body = m.melodyView()
 	default:
+		title += " · " + games[m.choice].name
 		body = m.playView()
 	}
 	v := tea.NewView(pageStyle.Render(titleStyle.Render(title) + "\n\n" + body))
 	v.AltScreen = true
+	if m.screen == melodyPlayScreen {
+		v.MouseMode = tea.MouseModeCellMotion
+		// Keep the controls on screen when the staff fills a short terminal.
+		lines := strings.Split(v.Content, "\n")
+		if excess := len(lines) - m.height; m.height > 0 && excess > 0 {
+			compact := lines[:0]
+			for _, line := range lines {
+				if excess > 0 && strings.TrimSpace(line) == "" {
+					excess--
+					continue
+				}
+				compact = append(compact, line)
+			}
+			v.Content = strings.Join(compact[excess:], "\n")
+		}
+	}
 	return v
 }
 
@@ -204,6 +263,7 @@ func (m model) menuView() string {
 	for i, g := range games {
 		fmt.Fprintf(&b, "%s %-19s%s\n", pointer(m.choice == i), g.name, dimStyle.Render(g.desc))
 	}
+	fmt.Fprintf(&b, "%s %-19s%s\n", pointer(m.choice == len(games)), melodyModeName, dimStyle.Render("learn a tune by ear, one interval at a time"))
 	b.WriteString("\n" + dimStyle.Render(helpMenu))
 	return b.String()
 }

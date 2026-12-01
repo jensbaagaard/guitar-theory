@@ -12,6 +12,7 @@ const (
 	helpNoteKeys        = "a–g natural · shift+letter sharp"
 	helpFlatKeys        = "a–g natural · shift+letter sharp (Bb = shift+a)"
 	helpFindKeys        = "←/→ move · 0–9 fret · shift+1…0 frets 10–19 · enter confirm"
+	helpIntervalKeys    = "2–8 major/perfect · shift+2/3/6/7 minor · t tritone"
 	danishShiftedDigits = `=!"#¤%&/()`
 )
 
@@ -64,7 +65,7 @@ var games = []struct {
 }{
 	{"Name the note", "name the marked note", helpNoteKeys, true, false, &nameNote{}},
 	{"Find the note", "move the marker to the note asked for", helpFindKeys, true, true, &findNote{}},
-	{"Name the interval", "name the distance between two marked notes", "2–8 major/perfect · m then 2/3/6/7 minor · t tritone", true, false, &nameInterval{}},
+	{"Name the interval", "name the distance between two marked notes", helpIntervalKeys, true, false, &nameInterval{}},
 	{"Barre chords", "name each note of a barre chord, low string to high", helpNoteKeys, true, false, &barreChord{}},
 	{"Chord tones", "name the 3rd, 5th or 7th of a chord", helpFlatKeys, false, false, &chordTone{}},
 	{"Chords in a key", "name the chord on a degree of a major key", helpFlatKeys, false, false, &keyChord{}},
@@ -180,8 +181,7 @@ func (g *findNote) key(k string, s settings) (bool, bool, string) {
 }
 
 type nameInterval struct {
-	pair  [2]pos
-	minor bool
+	pair [2]pos
 }
 
 func (g *nameInterval) next(s settings) bool {
@@ -199,28 +199,17 @@ func (g *nameInterval) next(s settings) bool {
 	if len(pairs) == 0 {
 		return false
 	}
-	g.pair, g.minor = pick(pairs, g.pair), false
+	g.pair = pick(pairs, g.pair)
 	return true
-}
-
-func (g *nameInterval) prefix() string {
-	if g.minor {
-		return "m"
-	}
-	return ""
 }
 
 func (g *nameInterval) view(s settings) string {
 	board := s.board(map[pos]string{g.pair[0]: "○", g.pair[1]: "●"})
-	return fmt.Sprintf("%s\n\nWhich interval from ○ up to ●?  %s", board, g.prefix())
+	return board + "\n\nWhich interval from ○ up to ●?"
 }
 
 func (g *nameInterval) key(k string, _ settings) (bool, bool, string) {
-	if k == "m" {
-		g.minor = !g.minor
-		return false, false, ""
-	}
-	guess, ok := intervalKeys[g.prefix()+k]
+	guess, ok := intervalKeys[k]
 	if !ok {
 		return false, false, ""
 	}

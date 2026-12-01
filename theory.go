@@ -16,7 +16,13 @@ var (
 	stringNames   = [6]string{"e", "B", "G", "D", "A", "E"}
 	openPitch     = [6]int{31, 26, 22, 17, 12, 7}
 	intervalNames = []string{"P1", "m2", "M2", "m3", "M3", "P4", "TT", "P5", "m6", "M6", "m7", "M7", "P8"}
-	intervalKeys  = map[string]int{"m2": 1, "2": 2, "m3": 3, "3": 4, "4": 5, "t": 6, "5": 7, "m6": 8, "6": 9, "m7": 10, "7": 11, "8": 12}
+	intervalKeys  = map[string]int{
+		"2": 2, "3": 4, "4": 5, "t": 6, "5": 7, "6": 9, "7": 11, "8": 12,
+		"shift+2": 1, "shift+3": 3, "shift+6": 8, "shift+7": 10,
+		// Text-only terminals send punctuation. Follow the fret keys' Danish
+		// layout for ambiguous symbols such as '&' (Shift+6).
+		"\"": 1, "@": 1, "#": 3, "&": 8, "^": 8, "/": 10,
+	}
 
 	chordRoots = []string{"C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B"}
 	toneNames  = []string{"3rd", "5th", "7th"}

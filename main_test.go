@@ -304,14 +304,23 @@ func TestNameIntervalPerfectFourth(t *testing.T) {
 	}
 }
 
-func TestNameIntervalMinorPrefix(t *testing.T) {
-	g := &nameInterval{pair: [2]pos{{5, 3}, {4, 1}}}
-
-	g.key("m", settings{})
-	answered, correct, _ := g.key("3", settings{})
-
-	if !answered || !correct {
-		t.Errorf("got answered=%v correct=%v, want both true", answered, correct)
+func TestNameIntervalShiftedMinor(t *testing.T) {
+	for _, tc := range []struct {
+		semitones int
+		keys      []string
+	}{
+		{1, []string{"shift+2", "\"", "@"}},
+		{3, []string{"shift+3", "#"}},
+		{8, []string{"shift+6", "&", "^"}},
+		{10, []string{"shift+7", "/"}},
+	} {
+		g := &nameInterval{pair: [2]pos{{5, 0}, {5, tc.semitones}}}
+		for _, k := range tc.keys {
+			answered, correct, _ := g.key(k, settings{})
+			if !answered || !correct {
+				t.Errorf("key %q should answer %s", k, intervalNames[tc.semitones])
+			}
+		}
 	}
 }
 
