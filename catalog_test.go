@@ -63,7 +63,7 @@ func TestEveryCatalogMelodyCanBeCompleted(t *testing.T) {
 }
 
 func TestCatalogPageNavigation(t *testing.T) {
-	m := model{screen: melodyLibraryScreen, height: 18}
+	m := model{screen: melodyLibraryScreen, tuneRow: pickRow, height: 18}
 	for _, key := range []rune{tea.KeyPgDown, tea.KeyPgDown, tea.KeyEnd, tea.KeyPgUp, tea.KeyHome} {
 		prior := m.cursor
 		m, _ = melodyKey(t, m, key)
@@ -93,7 +93,7 @@ func TestCatalogRestAndPickup(t *testing.T) {
 	if len(tune.notes) != 3 || tune.intervalEndingAt(2) != 2 || !strings.Contains(tune.staff(0, 3), "𝄽") {
 		t.Fatal("a written rest should be visible and skipped by the interval quiz")
 	}
-	wav := renderWAV(tune.notes, tune.bpm)
+	wav := renderWAV(tune.notes, tune.bpm, sounds[0])
 	offset := func(ticks int) int { return 44 + 2*(ticks*sampleRate*15/tune.bpm) }
 	// The sound starts on the pickup; the first two notes occupy eight sixteenths.
 	silence := wav[offset(8) : offset(12)-2]

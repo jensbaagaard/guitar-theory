@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -10,6 +11,14 @@ import (
 
 const melodyModeName = "Melody intervals"
 const giveUpButton = "g give up"
+
+const (
+	randomRow = iota
+	pickRow
+	soundRow
+)
+
+var soundSample = melody{bpm: 120, notes: []scoreNote{{60, 4, 0}, {67, 8, 0}}}
 
 type scoreNote struct {
 	midi     int
@@ -53,6 +62,44 @@ func (r *melodyRound) stop() {
 	}
 }
 
+func (m model) startMelody(tune *melody) (model, tea.Cmd) {
+	m.melody.stop()
+	m.screen = melodyPlayScreen
+	m.right, m.total, m.feedback = 0, 0, ""
+	m.melody = melodyRound{tune: tune}
+	cmd := m.playClip(true)
+	return m, cmd
+}
+
+func (m model) updateMelodyMenu(k string) (model, tea.Cmd) {
+	switch k {
+	case "up", "k":
+		m.tuneRow = max(m.tuneRow-1, randomRow)
+	case "down", "j":
+		m.tuneRow = min(m.tuneRow+1, soundRow)
+	case "esc":
+		m.melody.stop()
+		m.screen = menuScreen
+	case "enter", "space":
+		switch m.tuneRow {
+		case randomRow:
+			return m.startMelody(&melodies[rand.IntN(len(melodies))])
+		case pickRow:
+			m.screen = melodyLibraryScreen
+		case soundRow:
+			m.sound = (m.sound + 1) % len(sounds)
+			m.melody.tune = &soundSample
+			cmd := m.playClip(true)
+			return m, cmd
+		}
+	}
+	return m, nil
+}
+
+func (m model) melodyMenuView() string {
+	return fmt.Sprintf("%s Random melody\n%s Pick a melody\n\n%s Sound  %s\n\n%s", pointer(m.tuneRow == randomRow), pointer(m.tuneRow == pickRow), pointer(m.tuneRow == soundRow), sounds[m.sound].name, dimStyle.Render("↑/↓ move · space change sound · enter select · esc games · q quit"))
+}
+
 func (m model) updateMelodyLibrary(k string) (model, tea.Cmd) {
 	switch k {
 	case "up", "k":
@@ -68,13 +115,9 @@ func (m model) updateMelodyLibrary(k string) (model, tea.Cmd) {
 	case "end":
 		m.cursor = len(melodies) - 1
 	case "esc":
-		m.screen = menuScreen
+		m.screen = melodyMenuScreen
 	case "enter":
-		m.screen = melodyPlayScreen
-		m.right, m.total, m.feedback = 0, 0, ""
-		m.melody = melodyRound{tune: &melodies[m.cursor]}
-		cmd := m.playClip(true)
-		return m, cmd
+		return m.startMelody(&melodies[m.cursor])
 	}
 	return m, nil
 }
@@ -90,11 +133,11 @@ func (m model) melodyLibraryView() string {
 	var b strings.Builder
 	size := m.libraryPageSize()
 	start := m.cursor / size * size
-	fmt.Fprintf(&b, "Choose a melody · %d of %d\n\n", m.cursor+1, len(melodies))
+	fmt.Fprintf(&b, "Pick a melody · %d of %d\n\n", m.cursor+1, len(melodies))
 	for i := start; i < min(start+size, len(melodies)); i++ {
 		fmt.Fprintf(&b, "%s %s\n", pointer(i == m.cursor), melodies[i].title)
 	}
-	b.WriteString("\n" + dimStyle.Render("↑/↓ move · pgup/pgdn page · enter listen · esc games · q quit"))
+	b.WriteString("\n" + dimStyle.Render("↑/↓ move · pgup/pgdn page · enter listen · esc back · q quit"))
 	return b.String()
 }
 
@@ -107,12 +150,12 @@ func (m *model) playClip(full bool) tea.Cmd {
 	r.stop()
 	ctx, cancel := context.WithCancel(context.Background())
 	r.audio, r.cancel, r.full, r.audioErr = ctx, cancel, full, ""
-	clip, bpm := r.tune.notes, r.tune.bpm
+	clip, bpm, voice := r.tune.notes, r.tune.bpm, sounds[m.sound]
 	if !full {
 		clip = clip[r.pair : r.pair+2]
 	}
 	return func() tea.Msg {
-		return playbackEnded{ctx, playNotes(ctx, clip, bpm)}
+		return playbackEnded{ctx, playNotes(ctx, clip, bpm, voice)}
 	}
 }
 
@@ -136,7 +179,10 @@ func (m model) updateMelody(k string) (model, tea.Cmd) {
 	switch k {
 	case "esc":
 		r.stop()
-		m.screen = melodyLibraryScreen
+		m.screen = melodyMenuScreen
+		if m.tuneRow == pickRow {
+			m.screen = melodyLibraryScreen
+		}
 		return m, nil
 	case "p":
 		cmd := m.playClip(true)
@@ -152,8 +198,7 @@ func (m model) updateMelody(k string) (model, tea.Cmd) {
 	}
 	if m.melodyComplete() {
 		if k == "enter" {
-			r.stop()
-			return m.updateMelodyLibrary("enter")
+			return m.startMelody(r.tune)
 		}
 		return m, nil
 	}

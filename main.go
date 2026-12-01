@@ -27,6 +27,7 @@ const (
 	menuScreen = iota
 	setupScreen
 	playScreen
+	melodyMenuScreen
 	melodyLibraryScreen
 	melodyPlayScreen
 )
@@ -52,6 +53,8 @@ type model struct {
 	feedback string
 	err      string
 	melody   melodyRound
+	tuneRow  int
+	sound    int
 }
 
 func (m model) Init() tea.Cmd {
@@ -95,6 +98,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateMenu(k), nil
 	case setupScreen:
 		return m.updateSetup(k), nil
+	case melodyMenuScreen:
+		return m.updateMelodyMenu(k)
 	case melodyLibraryScreen:
 		return m.updateMelodyLibrary(k)
 	case melodyPlayScreen:
@@ -112,7 +117,7 @@ func (m model) updateMenu(k string) model {
 		m.choice = min(m.choice+1, len(games))
 	case "enter":
 		if m.choice == len(games) {
-			m.screen, m.cursor = melodyLibraryScreen, 0
+			m.screen, m.cursor, m.tuneRow = melodyMenuScreen, 0, randomRow
 			return m
 		}
 		m.screen, m.cursor = setupScreen, m.firstRow()
@@ -217,6 +222,9 @@ func (m model) View() tea.View {
 	case setupScreen:
 		title += " · " + games[m.choice].name
 		body = m.setupView()
+	case melodyMenuScreen:
+		title += " · " + melodyModeName
+		body = m.melodyMenuView()
 	case melodyLibraryScreen:
 		title += " · " + melodyModeName
 		body = m.melodyLibraryView()

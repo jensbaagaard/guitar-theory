@@ -20,8 +20,10 @@ func TestMelodyRound(t *testing.T) {
 	m := model{choice: len(games) - 1}
 	m, _ = melodyKey(t, m, tea.KeyDown)
 	m, _ = melodyKey(t, m, tea.KeyEnter)
+	m, _ = melodyKey(t, m, tea.KeyDown)
+	m, _ = melodyKey(t, m, tea.KeyEnter)
 	if m.screen != melodyLibraryScreen || !strings.Contains(m.View().Content, melodies[0].title) {
-		t.Fatal("melody library missing from the game menu")
+		t.Fatal("melody library missing from pick a melody")
 	}
 	m, cmd := melodyKey(t, m, tea.KeyEnter)
 	if cmd == nil || !m.melody.full {
@@ -77,6 +79,73 @@ func TestMelodyRound(t *testing.T) {
 		t.Fatal("restart did not reset the round")
 	}
 	m.melody.stop()
+}
+
+func TestRandomMelodyIsTheDefault(t *testing.T) {
+	m := model{choice: len(games)}
+	m, _ = melodyKey(t, m, tea.KeyEnter)
+	if menu := m.View().Content; !strings.Contains(menu, "> Random melody") || !strings.Contains(menu, "  Pick a melody") {
+		t.Fatal("random melody is not preselected above pick a melody")
+	}
+	m, cmd := melodyKey(t, m, tea.KeyEnter)
+	if cmd == nil || !m.melody.full || !strings.Contains(m.View().Content, m.melody.tune.title) {
+		t.Fatal("enter did not start a melody")
+	}
+	m, _ = melodyKey(t, m, tea.KeyEsc)
+	if !strings.Contains(m.View().Content, "> Random melody") {
+		t.Fatal("leaving a random melody did not return to the melody menu")
+	}
+}
+
+func TestRandomMelodyVaries(t *testing.T) {
+	heard := map[*melody]bool{}
+	for range 20 {
+		m, _ := melodyKey(t, model{screen: melodyMenuScreen}, tea.KeyEnter)
+		m.melody.stop()
+		heard[m.melody.tune] = true
+	}
+	if len(heard) < 2 {
+		t.Fatal("random melody kept choosing the same tune")
+	}
+}
+
+func TestSoundRowCyclesThroughTheSounds(t *testing.T) {
+	m := model{screen: melodyMenuScreen}
+	m, _ = melodyKey(t, m, tea.KeyDown)
+	m, _ = melodyKey(t, m, tea.KeyDown)
+	if !strings.Contains(m.View().Content, "> Sound  "+sounds[0].name) {
+		t.Fatal("sound row does not show the default sound")
+	}
+	m, cmd := melodyKey(t, m, tea.KeySpace)
+	if cmd == nil || !strings.Contains(m.View().Content, "> Sound  "+sounds[1].name) {
+		t.Fatal("space did not switch to the next sound and play a sample")
+	}
+	for range len(sounds) - 1 {
+		m, _ = melodyKey(t, m, tea.KeySpace)
+	}
+	m.melody.stop()
+	if !strings.Contains(m.View().Content, "> Sound  "+sounds[0].name) {
+		t.Fatal("the last sound did not wrap around to the first")
+	}
+}
+
+func TestEverySoundIsDistinctAndAudibleWithoutClipping(t *testing.T) {
+	heard := map[string]bool{}
+	for _, voice := range sounds {
+		wav := renderWAV([]scoreNote{{69, 4, 0}}, 120, voice)
+		peak := 0
+		for i := 44; i < len(wav); i += 2 {
+			sample := int(int16(binary.LittleEndian.Uint16(wav[i:])))
+			peak = max(peak, sample, -sample)
+		}
+		if peak < 6000 || peak > 12000 {
+			t.Errorf("%s peaks at %d of 32767", voice.name, peak)
+		}
+		if heard[string(wav)] {
+			t.Errorf("%s sounds identical to another sound", voice.name)
+		}
+		heard[string(wav)] = true
+	}
 }
 
 func TestGiveUpCurrentMelodyInterval(t *testing.T) {
@@ -174,7 +243,7 @@ func TestStaffLabelsSolvedIntervalsUnderTheirEndingNotes(t *testing.T) {
 }
 
 func TestMelodyPlaybackReplacement(t *testing.T) {
-	m, _ := (model{}).updateMelodyLibrary("enter")
+	m, _ := (model{tuneRow: pickRow}).updateMelodyLibrary("enter")
 	intro := m.melody.audio
 	m, _ = melodyKey(t, m, tea.KeySpace)
 	pair := m.melody.audio
@@ -204,7 +273,7 @@ func TestMelodyPlaybackReplacement(t *testing.T) {
 
 func TestMelodyRendersPitchAndDuration(t *testing.T) {
 	clip := []scoreNote{{69, 4, 0}, {69, 8, 0}}
-	wav := renderWAV(clip, 120)
+	wav := renderWAV(clip, 120, sounds[0])
 	data := wav[44:]
 	if string(wav[:4]) != "RIFF" || string(wav[8:12]) != "WAVE" ||
 		int(binary.LittleEndian.Uint32(wav[40:])) != len(data) || len(data) != 3*sampleRate {
