@@ -483,3 +483,211 @@ func TestKeyChordWrongGuess(t *testing.T) {
 		t.Errorf("got answered=%v correct=%v, want answered but wrong", answered, correct)
 	}
 }
+
+func TestPseudoRandomAsksEveryPositionBeforeRepeating(t *testing.T) {
+	s := settings{enabled: [6]bool{4: true, 5: true}, lo: 0, hi: 2, order: orderShuffled}
+	g := &nameNote{}
+
+	asked := map[pos]bool{}
+	for range 6 {
+		g.next(s)
+		asked[g.at] = true
+	}
+
+	if len(asked) != 6 {
+		t.Errorf("got %d different positions in 6 questions, want 6", len(asked))
+	}
+}
+
+func TestPseudoRandomNeverRepeatsBackToBack(t *testing.T) {
+	s := settings{enabled: [6]bool{5: true}, lo: 0, hi: 1, order: orderShuffled}
+	g := &nameNote{}
+
+	g.next(s)
+	for range 200 {
+		before := g.at
+		g.next(s)
+		if g.at == before {
+			t.Fatalf("fret %d asked twice in a row", g.at.fret)
+		}
+	}
+}
+
+func TestSequentialWalksUpEachStringLowToHigh(t *testing.T) {
+	s := settings{enabled: [6]bool{4: true, 5: true}, lo: 0, hi: 1, order: orderSequential}
+	g := &nameNote{}
+
+	var asked []pos
+	for range 5 {
+		g.next(s)
+		asked = append(asked, g.at)
+	}
+
+	if want := []pos{{5, 0}, {5, 1}, {4, 0}, {4, 1}, {5, 0}}; !slices.Equal(asked, want) {
+		t.Errorf("got positions %v, want %v", asked, want)
+	}
+}
+
+func TestSequentialStartsOverWhenSelectionChanges(t *testing.T) {
+	g := &nameNote{}
+
+	g.next(settings{enabled: [6]bool{5: true}, lo: 0, hi: 2, order: orderSequential})
+	g.next(settings{enabled: [6]bool{5: true}, lo: 0, hi: 3, order: orderSequential})
+
+	if want := (pos{5, 0}); g.at != want {
+		t.Errorf("got string %d fret %d, want the first position again", g.at.str+1, g.at.fret)
+	}
+}
+
+func TestFindNoteInOrderPseudoRandomSweepsEveryNoteBeforeRepeating(t *testing.T) {
+	s := settings{enabled: [6]bool{5: true}, lo: 0, hi: 11, inOrder: true, order: orderShuffled}
+	g := &findNote{}
+
+	asked := map[string]bool{}
+	for range 12 {
+		g.next(s)
+		asked[noteAt(g.target.str, g.target.fret)] = true
+	}
+
+	if len(asked) != 12 {
+		t.Errorf("got %d different notes in 12 questions, want 12", len(asked))
+	}
+}
+
+func TestFindNoteInOrderSequentialSweepsNotesUpTheNeck(t *testing.T) {
+	s := settings{enabled: [6]bool{4: true, 5: true}, lo: 0, hi: 12, inOrder: true, order: orderSequential}
+	g := &findNote{}
+
+	var asked []pos
+	for range 4 {
+		g.next(s)
+		asked = append(asked, g.target)
+	}
+
+	if want := []pos{{5, 0}, {4, 7}, {5, 1}, {4, 8}}; !slices.Equal(asked, want) {
+		t.Errorf("got positions %v, want E on both strings then F on both: %v", asked, want)
+	}
+}
+
+func TestNameIntervalPseudoRandomAsksEveryPairBeforeRepeating(t *testing.T) {
+	s := settings{enabled: [6]bool{5: true}, lo: 0, hi: 2, order: orderShuffled}
+	g := &nameInterval{}
+
+	asked := map[[2]pos]bool{}
+	for range 3 {
+		g.next(s)
+		asked[g.pair] = true
+	}
+
+	if len(asked) != 3 {
+		t.Errorf("got %d different pairs in 3 questions, want 3", len(asked))
+	}
+}
+
+func TestBarreChordPseudoRandomPlaysEveryChordBeforeRepeating(t *testing.T) {
+	s := settings{enabled: [6]bool{5: true}, lo: 1, hi: 4, order: orderShuffled}
+	g := &barreChord{}
+
+	played := map[barre]bool{}
+	for range 8 {
+		g.next(s)
+		played[g.chord] = true
+	}
+
+	if len(played) != 8 {
+		t.Errorf("got %d different chords in 8 questions, want 8", len(played))
+	}
+}
+
+func TestBarreChordSequentialMovesUpTheNeckShapeByShape(t *testing.T) {
+	s := settings{enabled: [6]bool{5: true}, lo: 1, hi: 4, order: orderSequential}
+	g := &barreChord{}
+
+	var played []string
+	for range 3 {
+		g.next(s)
+		played = append(played, g.chord.name())
+	}
+
+	if want := []string{"F major · E shape", "F# major · E shape", "F minor · E shape"}; !slices.Equal(played, want) {
+		t.Errorf("got chords %v, want %v", played, want)
+	}
+}
+
+func TestChordToneSequentialGoesThroughEachChordToneByTone(t *testing.T) {
+	s := settings{order: orderSequential}
+	g := &chordTone{}
+
+	var asked []chordQuestion
+	for range 3 {
+		g.next(s)
+		asked = append(asked, g.q)
+	}
+
+	if want := []chordQuestion{{"C", 0, 0}, {"C", 0, 1}, {"C", 1, 0}}; !slices.Equal(asked, want) {
+		t.Errorf("got questions %v, want %v", asked, want)
+	}
+}
+
+func TestKeyChordPseudoRandomAsksEveryDegreeOfEveryKeyBeforeRepeating(t *testing.T) {
+	s := settings{order: orderShuffled}
+	g := &keyChord{}
+
+	asked := map[keyQuestion]bool{}
+	for range 72 {
+		g.next(s)
+		asked[g.q] = true
+	}
+
+	if len(asked) != 72 {
+		t.Errorf("got %d different questions in 72, want 72", len(asked))
+	}
+}
+
+func TestChordGameOpensSetupWithOnlyTheOrderSetting(t *testing.T) {
+	m := model{choice: 4}
+
+	m = m.updateMenu("enter")
+
+	if m.screen != setupScreen {
+		t.Fatal("chord tones started without showing the setup screen")
+	}
+	if view := m.setupView(); !strings.Contains(view, "> Order") || strings.Contains(view, "Strings") {
+		t.Errorf("want only the order setting, got:\n%s", view)
+	}
+}
+
+func TestSpaceOnOrderRowCyclesThroughTheOrders(t *testing.T) {
+	m := model{screen: setupScreen, cursor: orderRow}
+
+	var orders []int
+	for range 3 {
+		m = m.updateSetup("space")
+		orders = append(orders, m.settings.order)
+	}
+
+	if want := []int{orderShuffled, orderSequential, orderRandom}; !slices.Equal(orders, want) {
+		t.Errorf("got orders %v, want %v", orders, want)
+	}
+}
+
+func TestSpaceOnStringOrderRowStillTogglesStringOrder(t *testing.T) {
+	m := model{screen: setupScreen, choice: 1, cursor: stringOrderRow}
+
+	m = m.updateSetup("space")
+
+	if !m.settings.inOrder || m.settings.order != orderRandom {
+		t.Errorf("got inOrder=%v order=%d, want string order on and question order untouched", m.settings.inOrder, m.settings.order)
+	}
+}
+
+func TestScoreSpellsOutGuessedAndCorrect(t *testing.T) {
+	m := model{settings: settings{enabled: [6]bool{5: true}, lo: 3, hi: 3}}.start()
+
+	m = m.updatePlay("g")
+	m = m.updatePlay("a")
+
+	if want := "2 guessed · 1 correct"; !strings.Contains(m.playView(), want) {
+		t.Errorf("score %q missing from:\n%s", want, m.playView())
+	}
+}

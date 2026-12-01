@@ -10,15 +10,17 @@ import (
 )
 
 const (
-	maxFret    = 24
-	fromRow    = 6
-	toRow      = 7
-	namesRow   = 8
-	numbersRow = 9
-	orderRow   = 10
-	helpMenu   = "↑/↓ move · enter select · q quit"
-	helpSetup  = "↑/↓ move · space toggle · ←/→ change fret · enter start · esc games · q quit"
-	noQuestion = "Nothing to ask with this selection — enable more strings or widen the fret range"
+	maxFret        = 24
+	fromRow        = 6
+	toRow          = 7
+	namesRow       = 8
+	numbersRow     = 9
+	orderRow       = 10
+	stringOrderRow = 11
+	helpMenu       = "↑/↓ move · enter select · q quit"
+	helpSetup      = "↑/↓ move · space toggle · ←/→ change fret · enter start · esc games · q quit"
+	helpOrder      = "space change order · enter start · esc games · q quit"
+	noQuestion     = "Nothing to ask with this selection — enable more strings or widen the fret range"
 )
 
 const (
@@ -113,11 +115,7 @@ func (m model) updateMenu(k string) model {
 			m.screen, m.cursor = melodyLibraryScreen, 0
 			return m
 		}
-		if games[m.choice].fretboard {
-			m.screen, m.cursor = setupScreen, 0
-			return m
-		}
-		return m.start()
+		m.screen, m.cursor = setupScreen, m.firstRow()
 	}
 	return m
 }
@@ -127,7 +125,7 @@ func (m model) updateSetup(k string) model {
 	s := &m.settings
 	switch k {
 	case "up", "k":
-		m.cursor = max(m.cursor-1, 0)
+		m.cursor = max(m.cursor-1, m.firstRow())
 	case "down", "j":
 		m.cursor = min(m.cursor+1, m.lastRow())
 	case "space":
@@ -139,6 +137,8 @@ func (m model) updateSetup(k string) model {
 		case m.cursor == numbersRow:
 			s.numbers = !s.numbers
 		case m.cursor == orderRow:
+			s.order = (s.order + 1) % len(orderNames)
+		case m.cursor == stringOrderRow:
 			s.inOrder = !s.inOrder
 		}
 	case "left", "h":
@@ -153,11 +153,18 @@ func (m model) updateSetup(k string) model {
 	return m
 }
 
+func (m model) firstRow() int {
+	if games[m.choice].fretboard {
+		return 0
+	}
+	return orderRow
+}
+
 func (m model) lastRow() int {
 	if games[m.choice].stringOrder {
-		return orderRow
+		return stringOrderRow
 	}
-	return numbersRow
+	return orderRow
 }
 
 func (m *model) adjustFret(d int) {
@@ -183,10 +190,7 @@ func (m model) start() model {
 func (m model) updatePlay(k string) model {
 	g := games[m.choice]
 	if k == "esc" {
-		m.screen = menuScreen
-		if g.fretboard {
-			m.screen = setupScreen
-		}
+		m.screen = setupScreen
 		return m
 	}
 	answered, correct, feedback := g.game.key(k, m.settings)
@@ -269,31 +273,36 @@ func (m model) menuView() string {
 }
 
 func (m model) setupView() string {
-	s := m.settings
+	s, g, help := m.settings, games[m.choice], helpOrder
 	var b strings.Builder
-	b.WriteString("  Strings\n")
-	for i, name := range stringNames {
-		fmt.Fprintf(&b, "%s %s %d %s\n", pointer(m.cursor == i), checkbox(s.enabled[i]), i+1, name)
+	if g.fretboard {
+		help = helpSetup
+		b.WriteString("  Strings\n")
+		for i, name := range stringNames {
+			fmt.Fprintf(&b, "%s %s %d %s\n", pointer(m.cursor == i), checkbox(s.enabled[i]), i+1, name)
+		}
+		fmt.Fprintf(&b, "\n%s From fret  %d\n%s To fret    %d\n", pointer(m.cursor == fromRow), s.lo, pointer(m.cursor == toRow), s.hi)
+		fmt.Fprintf(&b, "\n  Show\n%s %s String names\n%s %s Fret numbers\n\n", pointer(m.cursor == namesRow), checkbox(s.names), pointer(m.cursor == numbersRow), checkbox(s.numbers))
 	}
-	fmt.Fprintf(&b, "\n%s From fret  %d\n%s To fret    %d\n", pointer(m.cursor == fromRow), s.lo, pointer(m.cursor == toRow), s.hi)
-	fmt.Fprintf(&b, "\n  Show\n%s %s String names\n%s %s Fret numbers\n\n", pointer(m.cursor == namesRow), checkbox(s.names), pointer(m.cursor == numbersRow), checkbox(s.numbers))
-	if games[m.choice].stringOrder {
+	fmt.Fprintf(&b, "%s Order         %s\n", pointer(m.cursor == orderRow), orderNames[s.order])
+	if g.stringOrder {
 		order := "random"
 		if s.inOrder {
 			order = "one by one, low to high"
 		}
-		fmt.Fprintf(&b, "%s String order  %s\n\n", pointer(m.cursor == orderRow), order)
+		fmt.Fprintf(&b, "%s String order  %s\n", pointer(m.cursor == stringOrderRow), order)
 	}
+	b.WriteString("\n")
 	if m.err != "" {
 		b.WriteString(badStyle.Render(m.err) + "\n")
 	}
-	b.WriteString(dimStyle.Render(helpSetup))
+	b.WriteString(dimStyle.Render(help))
 	return b.String()
 }
 
 func (m model) playView() string {
 	g := games[m.choice]
-	return fmt.Sprintf("%s\n\n%d/%d  %s\n\n%s", g.game.view(m.settings), m.right, m.total, m.feedback, dimStyle.Render(g.help+" · esc back · q quit"))
+	return fmt.Sprintf("%s\n\n%d guessed · %d correct  %s\n\n%s", g.game.view(m.settings), m.total, m.right, m.feedback, dimStyle.Render(g.help+" · esc back · q quit"))
 }
 
 func main() {

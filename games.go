@@ -16,6 +16,14 @@ const (
 	danishShiftedDigits = `=!"#¤%&/()`
 )
 
+const (
+	orderRandom = iota
+	orderShuffled
+	orderSequential
+)
+
+var orderNames = []string{"random", "pseudo random · each once before any repeats", "sequential"}
+
 var fretKeys = func() map[string]int {
 	keys := map[string]int{}
 	for digit, symbol := range []rune(danishShiftedDigits) {
@@ -33,12 +41,13 @@ type settings struct {
 	names   bool
 	numbers bool
 	inOrder bool
+	order   int
 }
 
 func (s settings) positions() []pos {
 	var ps []pos
-	for str, on := range s.enabled {
-		for f := s.lo; on && f <= s.hi; f++ {
+	for str := len(s.enabled) - 1; str >= 0; str-- {
+		for f := s.lo; s.enabled[str] && f <= s.hi; f++ {
 			ps = append(ps, pos{str, f})
 		}
 	}
@@ -80,14 +89,44 @@ func pick[T comparable](options []T, prev T) T {
 	}
 }
 
-type nameNote struct{ at pos }
+type deck[T comparable] struct {
+	queue    []T
+	last     T
+	settings settings
+}
+
+func (d *deck[T]) draw(options []T, s settings) T {
+	if s != d.settings {
+		d.queue, d.settings = nil, s
+	}
+	if s.order == orderRandom {
+		d.last = pick(options, d.last)
+		return d.last
+	}
+	if len(d.queue) == 0 {
+		d.queue = slices.Clone(options)
+		if s.order == orderShuffled {
+			rand.Shuffle(len(d.queue), func(i, j int) { d.queue[i], d.queue[j] = d.queue[j], d.queue[i] })
+			if end := len(d.queue) - 1; d.queue[0] == d.last {
+				d.queue[0], d.queue[end] = d.queue[end], d.queue[0]
+			}
+		}
+	}
+	d.last, d.queue = d.queue[0], d.queue[1:]
+	return d.last
+}
+
+type nameNote struct {
+	at   pos
+	deck deck[pos]
+}
 
 func (g *nameNote) next(s settings) bool {
 	ps := s.positions()
 	if len(ps) == 0 {
 		return false
 	}
-	g.at = pick(ps, g.at)
+	g.at = g.deck.draw(ps, s)
 	return true
 }
 
@@ -108,11 +147,12 @@ func (g *nameNote) key(k string, _ settings) (bool, bool, string) {
 }
 
 type findNote struct {
-	target   pos
-	cursor   int
-	note     string
-	queue    []pos
-	settings settings
+	target    pos
+	cursor    int
+	queue     []pos
+	settings  settings
+	positions deck[pos]
+	notes     deck[string]
 }
 
 func (g *findNote) next(s settings) bool {
@@ -124,10 +164,10 @@ func (g *findNote) next(s settings) bool {
 		g.queue, g.settings = nil, s
 	}
 	if !s.inOrder {
-		g.target = pick(ps, g.target)
+		g.target = g.positions.draw(ps, s)
 	} else {
 		if len(g.queue) == 0 {
-			g.note, g.queue = stringSweep(ps, g.note)
+			g.queue = stringSweep(ps, g.notes.draw(noteNames(ps), s))
 		}
 		g.target, g.queue = g.queue[0], g.queue[1:]
 	}
@@ -135,14 +175,17 @@ func (g *findNote) next(s settings) bool {
 	return true
 }
 
-func stringSweep(ps []pos, prev string) (string, []pos) {
+func noteNames(ps []pos) []string {
 	var names []string
 	for _, p := range ps {
 		if n := noteAt(p.str, p.fret); !slices.Contains(names, n) {
 			names = append(names, n)
 		}
 	}
-	note := pick(names, prev)
+	return names
+}
+
+func stringSweep(ps []pos, note string) []pos {
 	var sweep []pos
 	for _, p := range ps {
 		visited := len(sweep) > 0 && sweep[len(sweep)-1].str == p.str
@@ -150,8 +193,7 @@ func stringSweep(ps []pos, prev string) (string, []pos) {
 			sweep = append(sweep, p)
 		}
 	}
-	slices.Reverse(sweep)
-	return note, sweep
+	return sweep
 }
 
 func (g *findNote) view(s settings) string {
@@ -182,6 +224,7 @@ func (g *findNote) key(k string, s settings) (bool, bool, string) {
 
 type nameInterval struct {
 	pair [2]pos
+	deck deck[[2]pos]
 }
 
 func (g *nameInterval) next(s settings) bool {
@@ -199,7 +242,7 @@ func (g *nameInterval) next(s settings) bool {
 	if len(pairs) == 0 {
 		return false
 	}
-	g.pair = pick(pairs, g.pair)
+	g.pair = g.deck.draw(pairs, s)
 	return true
 }
 
@@ -230,6 +273,7 @@ type barreChord struct {
 	chord    barre
 	queue    []pos
 	settings settings
+	chords   deck[barre]
 }
 
 func (s settings) plucked(c barre) []pos {
@@ -253,7 +297,7 @@ func (g *barreChord) next(s settings) bool {
 		if len(chords) == 0 {
 			return false
 		}
-		g.chord = pick(chords, g.chord)
+		g.chord = g.chords.draw(chords, s)
 		g.queue = s.plucked(g.chord)
 	}
 	g.at, g.queue = g.queue[0], g.queue[1:]
@@ -290,10 +334,13 @@ var chordQuestions = func() []chordQuestion {
 	return qs
 }()
 
-type chordTone struct{ q chordQuestion }
+type chordTone struct {
+	q    chordQuestion
+	deck deck[chordQuestion]
+}
 
-func (g *chordTone) next(settings) bool {
-	g.q = pick(chordQuestions, g.q)
+func (g *chordTone) next(s settings) bool {
+	g.q = g.deck.draw(chordQuestions, s)
 	return true
 }
 
@@ -331,10 +378,13 @@ var keyQuestions = func() []keyQuestion {
 	return qs
 }()
 
-type keyChord struct{ q keyQuestion }
+type keyChord struct {
+	q    keyQuestion
+	deck deck[keyQuestion]
+}
 
-func (g *keyChord) next(settings) bool {
-	g.q = pick(keyQuestions, g.q)
+func (g *keyChord) next(s settings) bool {
+	g.q = g.deck.draw(keyQuestions, s)
 	return true
 }
 
